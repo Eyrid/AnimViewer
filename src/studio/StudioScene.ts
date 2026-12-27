@@ -1,8 +1,20 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js';
-import type { BoneEulerOffset, CameraPresetId, StudioThemeId } from '../types';
-import { isContainerNodeKey, normalizeBoneKey } from '../retarget/BoneAliases';
+import type {
+  BoneEulerOffset,
+  CameraPresetId,
+  ReferencePropInfo,
+  ReferencePropTransform,
+  StudioThemeId,
+} from '../types';
+import {
+  extractLeafNodeName,
+  isContainerNodeKey,
+  normalizeBoneKey,
+} from '../retarget/BoneAliases';
+import { enforceQuaternionTrackContinuity } from '../retarget/SmartRetargeter';
 import {
   AdditiveBoneFixer,
   createRigFixerBinding,
@@ -20,6 +32,8 @@ import { i18n } from '../i18n/translations';
 const TARGET_HUMAN_HEIGHT_M = 1.75;
 // 12-degree front camera bias matching the 2.5D fighter gameplay angle (+78° facing right)
 const GAME_25D_AZIMUTH_RAD = (78 * Math.PI) / 180;
+const PROP_FALLBACK_WHITE_PIXEL_URI =
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO7Z0eQAAAAASUVORK5CYII=';
 
 interface Studio3DThemePalette {
   background: number;
@@ -546,6 +560,33 @@ export class StudioScene {
   private activeHasMeshes = true;
   private activeNormScale = 1.0;
 
+  // Completely isolated Reference Prop guide group (sibling of characterStageGroup; NEVER exported!)
+  public readonly referencePropGroup = new THREE.Group();
+  private propModelRoot: THREE.Object3D | null = null;
+  private propFileName = '';
+  private propBlobUrls: string[] = [];
+  private propMaterialStates: Array<{
+    material: THREE.Material;
+    origTransparent: boolean;
+    origOpacity: number;
+    origDepthWrite: boolean;
+  }> = [];
+  private propOpacity = 1.0;
+  private propTransform: ReferencePropTransform = {
+    x: 0,
+    y: 0,
+    z: 0,
+    rotYDeg: 0,
+    scale: 1.0,
+  };
+  private propSaddleAnchorNode: THREE.Object3D | null = null;
+  private propAnimations: THREE.AnimationClip[] = [];
+  private propMixer: THREE.AnimationMixer | null = null;
+  private propAction: THREE.AnimationAction | null = null;
+  private propActiveClipIndex = 0;
+  private propAnimPlaying = false;
+  private propLoadToken = 0;
+
   private activeProportionProfile: CharacterProportionProfile | null = null;
   private debugCapsuleMarginCm = 2.0;
   private readonly capsuleDebugOverlay = new ProtectionCapsuleDebugOverlay();
@@ -690,6 +731,10 @@ export class StudioScene {
 
     this.characterStageGroup.add(this.normalizedPivot);
     this.scene.add(this.characterStageGroup);
+
+    this.referencePropGroup.name = '__ReferencePropGroup';
+    this.scene.add(this.referencePropGroup);
+
     this.scene.add(this.capsuleDebugOverlay.group);
 
     // Setup detached proxy 3D TransformControls gizmo
@@ -2005,6 +2050,10 @@ export class StudioScene {
       this.emitPlaybackSnapshot();
     }
 
+    if (this.propMixer && this.propAction && this.propAnimPlaying) {
+      this.propMixer.update(dt * this.liveState.playbackSpeed);
+    }
+
     this.renderer.render(this.scene, this.camera);
 
     // Lightweight FPS counter (updates UI every 0.4s)
@@ -2018,6 +2067,526 @@ export class StudioScene {
     }
   };
 
+  // ================= REFERENCE PROP GUIDE (ISOLATED STAGE GROUP — NEVER EXPORTED) =================
+
+  public getReferencePropInfo(): ReferencePropInfo {
+    return {
+      loaded: this.propModelRoot !== null,
+      fileName: this.propFileName,
+      visible: this.referencePropGroup.visible,
+      opacity: this.propOpacity,
+      transform: { ...this.propTransform },
+      hasSaddleAnchor: this.propSaddleAnchorNode !== null,
+      saddleAnchorName: this.propSaddleAnchorNode?.name || null,
+      clipNames: this.propAnimations.map((c) => c.name),
+      activeClipIndex: this.propActiveClipIndex,
+      isAnimPlaying: this.propAnimPlaying,
+    };
+  }
+
+  private findSaddleAnchorNode(root: THREE.Object3D): THREE.Object3D | null {
+    let exactMatch: THREE.Object3D | null = null;
+    let leafMatch: THREE.Object3D | null = null;
+    let fuzzyMatch: THREE.Object3D | null = null;
+
+    root.traverse((obj) => {
+      if (exactMatch || !obj.name) return;
+      const trimmedLower = obj.name.trim().toLowerCase();
+      if (trimmedLower === 'saddle_anchor') {
+        exactMatch = obj;
+        return;
+      }
+      const leafLower = extractLeafNodeName(obj.name)
+        .replace(/\.\d{3}$/, '')
+        .trim()
+        .toLowerCase();
+      if (!leafMatch && leafLower === 'saddle_anchor') {
+        leafMatch = obj;
+        return;
+      }
+      const compact = leafLower.replace(/[^a-z0-9]/g, '');
+      if (!fuzzyMatch && compact === 'saddleanchor') {
+        fuzzyMatch = obj;
+      }
+    });
+
+    return exactMatch ?? leafMatch ?? fuzzyMatch;
+  }
+
+  public async loadReferenceProp(input: File | File[]): Promise<ReferencePropInfo> {
+    const files = Array.isArray(input) ? input : [input];
+    const primaryFile = files.find((f) => /\.(glb|gltf)$/i.test(f.name));
+    if (!primaryFile) {
+      throw new Error('Invalid reference prop format (.glb or .gltf expected).');
+    }
+
+    const token = ++this.propLoadToken;
+    const tempBlobUrls: string[] = [];
+    const companionMap = new Map<string, string>();
+
+    for (const f of files) {
+      const url = URL.createObjectURL(f);
+      tempBlobUrls.push(url);
+      companionMap.set(f.name.toLowerCase(), url);
+    }
+    const primaryUrl = companionMap.get(primaryFile.name.toLowerCase())!;
+
+    const manager = new THREE.LoadingManager();
+    manager.setURLModifier((url) => {
+      if (
+        url.startsWith('blob:') ||
+        url.startsWith('data:') ||
+        url.startsWith('http://') ||
+        url.startsWith('https://') ||
+        url.startsWith('/api/')
+      ) {
+        return url;
+      }
+      const cleanPath = decodeURIComponent(url.split('?')[0] ?? url);
+      const baseName = (cleanPath.split(/[\\/]/).pop() ?? cleanPath).toLowerCase();
+      const companion = companionMap.get(baseName);
+      if (companion) return companion;
+      if (/\.(png|jpe?g|webp|bmp|gif)$/i.test(baseName)) {
+        return PROP_FALLBACK_WHITE_PIXEL_URI;
+      }
+      return url;
+    });
+
+    let gltf: Awaited<ReturnType<GLTFLoader['loadAsync']>>;
+    try {
+      const loader = new GLTFLoader(manager);
+      gltf = await loader.loadAsync(primaryUrl);
+    } catch (err) {
+      for (const u of tempBlobUrls) URL.revokeObjectURL(u);
+      throw err;
+    }
+
+    if (token !== this.propLoadToken || this.isDisposed) {
+      for (const u of tempBlobUrls) URL.revokeObjectURL(u);
+      return this.getReferencePropInfo();
+    }
+
+    this.disposeReferencePropInternal();
+
+    const propRoot = gltf.scene || (gltf.scenes && gltf.scenes[0]) || new THREE.Group();
+    propRoot.name = propRoot.name || '__ReferencePropModel';
+    this.propBlobUrls = tempBlobUrls;
+    this.propFileName = primaryFile.name;
+    this.propModelRoot = propRoot;
+
+    // Clone & sanitize materials on prop meshes and capture pristine transparency state for live opacity slider
+    const seenMaterials = new Set<THREE.Material>();
+    propRoot.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      mesh.frustumCulled = false;
+
+      const cloneAndSanitizeMat = (srcMat: THREE.Material): THREE.Material => {
+        const mat = srcMat.clone();
+        const std = mat as THREE.MeshStandardMaterial & THREE.MeshPhongMaterial;
+        if ('shininess' in std && typeof std.shininess === 'number') {
+          std.shininess = Math.min(std.shininess, 35);
+        }
+        if ('roughness' in std && typeof std.roughness === 'number') {
+          std.roughness = Math.max(0.22, std.roughness);
+        }
+        if ('metalness' in std && typeof std.metalness === 'number') {
+          std.metalness = Math.min(0.85, std.metalness);
+        }
+        mat.needsUpdate = true;
+
+        if (!seenMaterials.has(mat)) {
+          seenMaterials.add(mat);
+          this.propMaterialStates.push({
+            material: mat,
+            origTransparent: mat.transparent,
+            origOpacity: mat.opacity,
+            origDepthWrite: mat.depthWrite,
+          });
+        }
+        return mat;
+      };
+
+      if (Array.isArray(mesh.material)) {
+        mesh.material = mesh.material.map(cloneAndSanitizeMat);
+      } else if (mesh.material) {
+        mesh.material = cloneAndSanitizeMat(mesh.material);
+      } else {
+        const fallback = new THREE.MeshStandardMaterial({
+          color: 0x94a3b8,
+          roughness: 0.65,
+          metalness: 0.1,
+        });
+        mesh.material = fallback;
+        seenMaterials.add(fallback);
+        this.propMaterialStates.push({
+          material: fallback,
+          origTransparent: false,
+          origOpacity: 1.0,
+          origDepthWrite: true,
+        });
+      }
+    });
+
+    this.propSaddleAnchorNode = this.findSaddleAnchorNode(propRoot);
+
+    const baseStem = primaryFile.name.replace(/\.(glb|gltf)$/i, '') || 'Prop';
+    const rawClips = gltf.animations ?? [];
+    this.propAnimations = rawClips.map((rawClip, idx) => {
+      const clip = rawClip.clone();
+      clip.name =
+        rawClip.name && rawClip.name.trim().length > 0
+          ? rawClip.name.trim()
+          : rawClips.length === 1
+            ? baseStem
+            : `${baseStem} #${idx + 1}`;
+      for (let t = 0; t < clip.tracks.length; t++) {
+        const tr = clip.tracks[t];
+        if (
+          tr instanceof THREE.QuaternionKeyframeTrack ||
+          tr.name.endsWith('.quaternion')
+        ) {
+          enforceQuaternionTrackContinuity(tr as THREE.QuaternionKeyframeTrack);
+        }
+      }
+      if (clip.duration <= 0) clip.resetDuration();
+      return clip;
+    });
+
+    // Prefer an 'Idle' clip by default if embedded animations exist, posed cleanly at frame 0 (paused)
+    const idleIdx = this.propAnimations.findIndex((c) => /idle/i.test(c.name));
+    this.propActiveClipIndex = idleIdx >= 0 ? idleIdx : 0;
+    this.propAnimPlaying = false;
+
+    this.referencePropGroup.visible = true;
+    this.propTransform = { x: 0, y: 0, z: 0, rotYDeg: 0, scale: 1.0 };
+    this.referencePropGroup.add(propRoot);
+    this.applyReferencePropTransformInternal();
+    this.applyReferencePropOpacityInternal();
+
+    if (this.propAnimations.length > 0) {
+      this.propMixer = new THREE.AnimationMixer(propRoot);
+      this.mountActivePropClipAtFrameZero();
+    }
+
+    this.referencePropGroup.updateMatrixWorld(true);
+    this.renderer.render(this.scene, this.camera);
+    return this.getReferencePropInfo();
+  }
+
+  private mountActivePropClipAtFrameZero(): void {
+    if (!this.propMixer || !this.propModelRoot || this.propAnimations.length === 0) {
+      return;
+    }
+    if (this.propAction) {
+      this.propAction.stop();
+      this.propMixer.uncacheAction(this.propAction.getClip(), this.propModelRoot);
+      this.propAction = null;
+    }
+    this.propMixer.stopAllAction();
+
+    const idx = Math.max(
+      0,
+      Math.min(this.propActiveClipIndex, this.propAnimations.length - 1),
+    );
+    this.propActiveClipIndex = idx;
+    const clip = this.propAnimations[idx];
+    const action = this.propMixer.clipAction(clip);
+    action.reset();
+    action.setLoop(THREE.LoopRepeat, Infinity);
+    action.enabled = true;
+    action.paused = false;
+    action.setEffectiveWeight(1);
+    action.setEffectiveTimeScale(1);
+    action.play();
+    action.time = 0;
+    this.propMixer.setTime(0);
+    this.propMixer.update(0);
+    this.propAction = action;
+  }
+
+  public removeReferenceProp(): ReferencePropInfo {
+    this.propLoadToken += 1;
+    this.disposeReferencePropInternal();
+    this.referencePropGroup.visible = true;
+    this.renderer.render(this.scene, this.camera);
+    return this.getReferencePropInfo();
+  }
+
+  private disposeReferencePropInternal(): void {
+    if (this.propMixer) {
+      this.propMixer.stopAllAction();
+      if (this.propModelRoot) {
+        this.propMixer.uncacheRoot(this.propModelRoot);
+      }
+      this.propMixer = null;
+    }
+    this.propAction = null;
+    this.propAnimations = [];
+    this.propActiveClipIndex = 0;
+    this.propAnimPlaying = false;
+    this.propSaddleAnchorNode = null;
+    this.propFileName = '';
+    this.propMaterialStates = [];
+
+    if (this.propModelRoot) {
+      this.referencePropGroup.remove(this.propModelRoot);
+      const disposedGeos = new Set<THREE.BufferGeometry>();
+      const disposedMats = new Set<THREE.Material>();
+      const disposedTexs = new Set<THREE.Texture>();
+
+      this.propModelRoot.traverse((obj) => {
+        const mesh = obj as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        if (mesh.geometry && !disposedGeos.has(mesh.geometry)) {
+          disposedGeos.add(mesh.geometry);
+          mesh.geometry.dispose();
+        }
+        const mats = Array.isArray(mesh.material)
+          ? mesh.material
+          : mesh.material
+            ? [mesh.material]
+            : [];
+        for (const mat of mats) {
+          if (!mat || disposedMats.has(mat)) continue;
+          disposedMats.add(mat);
+          const rec = mat as unknown as Record<string, unknown>;
+          for (const val of Object.values(rec)) {
+            const tex = val as THREE.Texture | null | undefined;
+            if (tex && tex.isTexture && !disposedTexs.has(tex)) {
+              disposedTexs.add(tex);
+              tex.dispose();
+            }
+          }
+          mat.dispose();
+        }
+      });
+      this.propModelRoot = null;
+    }
+
+    while (this.referencePropGroup.children.length > 0) {
+      this.referencePropGroup.remove(this.referencePropGroup.children[0]);
+    }
+
+    for (const url of this.propBlobUrls) {
+      URL.revokeObjectURL(url);
+    }
+    this.propBlobUrls = [];
+  }
+
+  public setReferencePropVisible(visible: boolean): boolean {
+    this.referencePropGroup.visible = visible;
+    this.renderer.render(this.scene, this.camera);
+    return this.referencePropGroup.visible;
+  }
+
+  public toggleReferencePropVisible(): boolean {
+    return this.setReferencePropVisible(!this.referencePropGroup.visible);
+  }
+
+  public setReferencePropTransform(
+    partial: Partial<ReferencePropTransform>,
+  ): ReferencePropTransform {
+    if (partial.x !== undefined && Number.isFinite(partial.x)) {
+      this.propTransform.x = Math.max(-50, Math.min(50, partial.x));
+    }
+    if (partial.y !== undefined && Number.isFinite(partial.y)) {
+      this.propTransform.y = Math.max(-50, Math.min(50, partial.y));
+    }
+    if (partial.z !== undefined && Number.isFinite(partial.z)) {
+      this.propTransform.z = Math.max(-50, Math.min(50, partial.z));
+    }
+    if (partial.rotYDeg !== undefined && Number.isFinite(partial.rotYDeg)) {
+      let deg = partial.rotYDeg;
+      while (deg > 180) deg -= 360;
+      while (deg < -180) deg += 360;
+      this.propTransform.rotYDeg = Object.is(deg, -0) ? 0 : deg;
+    }
+    if (partial.scale !== undefined && Number.isFinite(partial.scale)) {
+      this.propTransform.scale = Math.max(0.1, Math.min(3.0, partial.scale));
+    }
+
+    this.applyReferencePropTransformInternal();
+    this.renderer.render(this.scene, this.camera);
+    return { ...this.propTransform };
+  }
+
+  public rotateReferencePropY90(): ReferencePropTransform {
+    let nextRot = Math.round((this.propTransform.rotYDeg + 90) * 10) / 10;
+    while (nextRot > 180) nextRot -= 360;
+    while (nextRot < -180) nextRot += 360;
+    return this.setReferencePropTransform({ rotYDeg: nextRot });
+  }
+
+  public resetReferencePropTransform(): ReferencePropTransform {
+    this.propTransform = { x: 0, y: 0, z: 0, rotYDeg: 0, scale: 1.0 };
+    this.applyReferencePropTransformInternal();
+    this.renderer.render(this.scene, this.camera);
+    return { ...this.propTransform };
+  }
+
+  private applyReferencePropTransformInternal(): void {
+    const { x, y, z, rotYDeg, scale } = this.propTransform;
+    this.referencePropGroup.position.set(x, y, z);
+    this.referencePropGroup.rotation.set(0, (rotYDeg * Math.PI) / 180, 0);
+    this.referencePropGroup.scale.setScalar(scale);
+    this.referencePropGroup.updateMatrixWorld(true);
+  }
+
+  public setReferencePropOpacity(opacity: number): number {
+    if (!Number.isFinite(opacity)) return this.propOpacity;
+    this.propOpacity = Math.max(0.2, Math.min(1.0, Math.round(opacity * 100) / 100));
+    this.applyReferencePropOpacityInternal();
+    this.renderer.render(this.scene, this.camera);
+    return this.propOpacity;
+  }
+
+  private applyReferencePropOpacityInternal(): void {
+    const semiTransparent = this.propOpacity < 0.999;
+    for (const entry of this.propMaterialStates) {
+      const mat = entry.material;
+      const nextTransparent = semiTransparent ? true : entry.origTransparent;
+      const nextDepthWrite = semiTransparent ? false : entry.origDepthWrite;
+      const nextOpacity = semiTransparent
+        ? entry.origOpacity * this.propOpacity
+        : entry.origOpacity;
+
+      const modeChanged =
+        mat.transparent !== nextTransparent || mat.depthWrite !== nextDepthWrite;
+      mat.transparent = nextTransparent;
+      mat.depthWrite = nextDepthWrite;
+      mat.opacity = nextOpacity;
+      if (modeChanged) {
+        mat.needsUpdate = true;
+      }
+    }
+  }
+
+  /**
+   * Aligns `referencePropGroup.position` `(X, Y, Z)` so the prop's `saddle_anchor` node sits directly
+   * underneath the active character's pelvis/hips WITHOUT moving the character a single millimeter
+   * (keeping the character root pristine at the origin for clean `.glb` export).
+   */
+  public alignReferencePropSaddleToPelvis(): {
+    ok: boolean;
+    reason?: 'no_prop' | 'no_anchor' | 'no_character';
+    transform?: ReferencePropTransform;
+    anchorName?: string;
+  } {
+    if (!this.propModelRoot) {
+      return { ok: false, reason: 'no_prop' };
+    }
+    if (!this.propSaddleAnchorNode) {
+      return { ok: false, reason: 'no_anchor' };
+    }
+    if (!this.activeModelRoot) {
+      return { ok: false, reason: 'no_character' };
+    }
+
+    this.characterStageGroup.updateMatrixWorld(true);
+    this.referencePropGroup.updateMatrixWorld(true);
+
+    const binding = this.boneFixer.getRigBinding();
+    let hipsNode: THREE.Object3D | null =
+      binding?.hips?.bone.node ?? binding?.bonesByKey.get('hips')?.node ?? null;
+    let leftUpLegNode: THREE.Object3D | null =
+      binding?.bonesByKey.get('leftupleg')?.node ?? null;
+    let rightUpLegNode: THREE.Object3D | null =
+      binding?.bonesByKey.get('rightupleg')?.node ?? null;
+
+    if (!hipsNode) {
+      this.activeModelRoot.traverse((obj) => {
+        if (obj === this.activeModelRoot || (obj as THREE.Mesh).isMesh) return;
+        const k = normalizeBoneKey(obj.name);
+        if (!hipsNode && (k === 'hips' || k === 'spine')) hipsNode = obj;
+        if (!leftUpLegNode && k === 'leftupleg') leftUpLegNode = obj;
+        if (!rightUpLegNode && k === 'rightupleg') rightUpLegNode = obj;
+      });
+    }
+
+    const targetWorld = new THREE.Vector3();
+    if (hipsNode) {
+      hipsNode.getWorldPosition(targetWorld);
+      // When rig places Hips at waist/belt slightly above LeftUpLeg/RightUpLeg hip sockets (e.g. Mixamo),
+      // seat the saddle directly under the lower pelvis / hip-socket plane so it doesn't bury into the torso.
+      if (leftUpLegNode && rightUpLegNode) {
+        const pL = leftUpLegNode.getWorldPosition(new THREE.Vector3());
+        const pR = rightUpLegNode.getWorldPosition(new THREE.Vector3());
+        const midHipSocketY = (pL.y + pR.y) * 0.5;
+        const drop = targetWorld.y - midHipSocketY;
+        if (drop > 0 && drop <= 0.14) {
+          targetWorld.y = midHipSocketY;
+        }
+      }
+    } else {
+      const charBounds = this.computeRigWorldBounds(
+        this.activeModelRoot,
+        this.activeHasMeshes,
+      );
+      targetWorld.set(
+        (charBounds.min.x + charBounds.max.x) * 0.5,
+        charBounds.min.y + (charBounds.max.y - charBounds.min.y) * 0.53,
+        (charBounds.min.z + charBounds.max.z) * 0.5,
+      );
+    }
+
+    const anchorWorld = this.propSaddleAnchorNode.getWorldPosition(
+      new THREE.Vector3(),
+    );
+    const deltaX = targetWorld.x - anchorWorld.x;
+    const deltaY = targetWorld.y - anchorWorld.y;
+    const deltaZ = targetWorld.z - anchorWorld.z;
+
+    const roundMm = (v: number): number => {
+      const r = Math.round(v * 1000) / 1000;
+      return Object.is(r, -0) ? 0 : r;
+    };
+
+    const nextTransform = this.setReferencePropTransform({
+      x: roundMm(this.propTransform.x + deltaX),
+      y: roundMm(this.propTransform.y + deltaY),
+      z: roundMm(this.propTransform.z + deltaZ),
+    });
+
+    return {
+      ok: true,
+      transform: nextTransform,
+      anchorName: this.propSaddleAnchorNode.name || 'saddle_anchor',
+    };
+  }
+
+  public setReferencePropAnimPlaying(playing: boolean): boolean {
+    if (this.propAnimations.length === 0 || !this.propMixer) {
+      this.propAnimPlaying = false;
+      return false;
+    }
+    this.propAnimPlaying = playing;
+    return this.propAnimPlaying;
+  }
+
+  public toggleReferencePropAnimPlaying(): boolean {
+    return this.setReferencePropAnimPlaying(!this.propAnimPlaying);
+  }
+
+  public setReferencePropClipIndex(clipIndex: number): ReferencePropInfo {
+    if (this.propAnimations.length === 0) {
+      return this.getReferencePropInfo();
+    }
+    const clamped = Math.max(
+      0,
+      Math.min(clipIndex, this.propAnimations.length - 1),
+    );
+    if (clamped !== this.propActiveClipIndex || !this.propAction) {
+      this.propActiveClipIndex = clamped;
+      this.mountActivePropClipAtFrameZero();
+      this.referencePropGroup.updateMatrixWorld(true);
+      this.renderer.render(this.scene, this.camera);
+    }
+    return this.getReferencePropInfo();
+  }
+
   public dispose(): void {
     this.isDisposed = true;
     this.pointerAbort.abort();
@@ -2026,6 +2595,7 @@ export class StudioScene {
       this.rafId = 0;
     }
     this.resizeObserver.disconnect();
+    this.disposeReferencePropInternal();
     this.clearStageRig();
     this.frontAxisTexture?.dispose();
     this.frontAxisTexture = null;

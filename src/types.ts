@@ -231,4 +231,26 @@ export interface SeamPolishResult {
   preservedSharpEdges: number;
 }
 
+export interface ReferencePropTransform {
+  x: number;
+  y: number;
+  z: number;
+  rotYDeg: number;
+  scale: number;
+}
+
+export interface ReferencePropInfo {
+  loaded: boolean;
+  fileName: string;
+  visible: boolean;
+  opacity: number;
+  transform: ReferencePropTransform;
+  hasSaddleAnchor: boolean;
+  saddleAnchorName: string | null;
+  clipNames: string[];
+  activeClipIndex: number;
+  isAnimPlaying: boolean;
+}
+
+
 

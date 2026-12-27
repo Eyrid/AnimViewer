@@ -89,6 +89,43 @@ export interface TranslationSchema {
     emptyCategory: string;
   };
 
+  refProp: {
+    sectionTitle: string;
+    sectionTitleAttr: string;
+    badgeNone: string;
+    badgeHidden: string;
+    guideOnlyBadge: string;
+    loadBtn: string;
+    loadBtnTitle: string;
+    noFileLoaded: string;
+    showBtn: string;
+    hideBtn: string;
+    visBtnTitle: string;
+    removeBtn: string;
+    removeBtnTitle: string;
+    transformHeader: string;
+    resetBtn: string;
+    resetBtnTitle: string;
+    posX: string;
+    posY: string;
+    posZ: string;
+    rotY: string;
+    rot90Btn: string;
+    rot90Title: string;
+    scale: string;
+    opacity: string;
+    opacityTitle: string;
+    saddleAlignBtn: string;
+    saddleAlignReadyBadge: string;
+    saddleAlignTitle: string;
+    saddleAlignNoAnchorTitle: string;
+    animPlayBtn: (clipName: string) => string;
+    animPauseBtn: (clipName: string) => string;
+    animNoneBtn: string;
+    animToggleTitle: string;
+    animClipSelectTitle: string;
+  };
+
   viewport: {
     loadingCharacter: string;
     selectOrDropHint: string;
@@ -394,6 +431,14 @@ export interface TranslationSchema {
     doubleSideRestoredToast: string;
     weightsUndone: string;
     weightsRestoredOrig: string;
+    propLoaded: (name: string, hasSaddle: boolean, clipCount: number) => string;
+    propLoadFailed: (name: string) => string;
+    propOnlyGlbGltf: string;
+    propRemoved: string;
+    propSaddleAligned: (anchorName: string, x: number, y: number, z: number) => string;
+    propNoSaddleAnchor: string;
+    propLoadFirst: string;
+    propLoadCharFirst: string;
   };
 }
 
@@ -493,6 +538,45 @@ export const TRANSLATIONS: Readonly<Record<LanguageCode, TranslationSchema>> = {
       subclipFilterPlaceholder: (n) => `Filter within ${n} clips... (↑/↓ nav)`,
       emptySearch: 'No .glb / .fbx files match your search or filter.',
       emptyCategory: 'No .glb / .fbx files found in this category.',
+    },
+
+    refProp: {
+      sectionTitle: 'Reference Prop (Guide Only)',
+      sectionTitleAttr: 'Expand/collapse visual reference prop guide (never included in .glb exports)',
+      badgeNone: 'None',
+      badgeHidden: 'Hidden',
+      guideOnlyBadge: 'Visual guide only • Never exported to .glb',
+      loadBtn: 'Load Prop (.glb / .gltf)',
+      loadBtnTitle: 'Pick or drag & drop a reference prop (.glb / .gltf) into an isolated stage group',
+      noFileLoaded: 'No prop loaded',
+      showBtn: 'Show',
+      hideBtn: 'Hide',
+      visBtnTitle: 'Show / Hide reference prop in the 3D viewport',
+      removeBtn: 'Remove',
+      removeBtnTitle: 'Remove reference prop from the scene and free GPU memory',
+      transformHeader: 'Transform (Pos / Rot / Scale)',
+      resetBtn: 'Reset',
+      resetBtnTitle: 'Reset prop Position (0, 0, 0), Rotation Y (0°), and Scale (1.0)',
+      posX: 'Pos X',
+      posY: 'Pos Y',
+      posZ: 'Pos Z',
+      rotY: 'Rot Y',
+      rot90Btn: '+90°',
+      rot90Title: 'Quickly rotate reference prop +90° around Y axis',
+      scale: 'Scale',
+      opacity: 'Opacity',
+      opacityTitle: 'Adjust prop transparency (0.2–1.0) to clearly inspect leg and hand penetration',
+      saddleAlignBtn: 'Align Saddle (saddle_anchor)',
+      saddleAlignReadyBadge: '✓ Found',
+      saddleAlignTitle:
+        'Move the prop so its saddle_anchor node sits directly beneath the character’s pelvis/hips without moving the character from the origin',
+      saddleAlignNoAnchorTitle:
+        'No saddle_anchor node detected in the loaded prop',
+      animPlayBtn: (clip) => `Play Prop Anim (${clip})`,
+      animPauseBtn: (clip) => `Pause Prop Anim (${clip})`,
+      animNoneBtn: 'Prop Anim (No Embedded Clip)',
+      animToggleTitle: 'Play or pause embedded prop animation (defaults to frame 0 paused)',
+      animClipSelectTitle: 'Select embedded prop animation clip',
     },
 
     viewport: {
@@ -886,6 +970,16 @@ export const TRANSLATIONS: Readonly<Record<LanguageCode, TranslationSchema>> = {
       doubleSideRestoredToast: 'Restored original PBR material culling sides.',
       weightsUndone: 'Reverted last skin weight / mesh repair change.',
       weightsRestoredOrig: 'Restored original character geometry, normals, and skin weights.',
+      propLoaded: (name, hasSaddle, clips) =>
+        `Reference prop loaded: ${name}${hasSaddle ? ' • saddle_anchor ✓' : ''}${clips > 0 ? ` • ${clips} anim` : ''} (excluded from export)`,
+      propLoadFailed: (name) => `Failed to load reference prop: ${name}`,
+      propOnlyGlbGltf: 'Please select a .glb or .gltf file for Reference Prop.',
+      propRemoved: 'Reference prop removed from stage.',
+      propSaddleAligned: (anchor, x, y, z) =>
+        `Aligned ${anchor} under character pelvis → Prop (${x.toFixed(2)}, ${y.toFixed(2)}, ${z.toFixed(2)})`,
+      propNoSaddleAnchor: 'No "saddle_anchor" node found in the loaded reference prop.',
+      propLoadFirst: 'Load a reference prop (.glb / .gltf) first.',
+      propLoadCharFirst: 'Load a character model first before aligning saddle_anchor.',
     },
   },
 
@@ -984,6 +1078,45 @@ export const TRANSLATIONS: Readonly<Record<LanguageCode, TranslationSchema>> = {
       subclipFilterPlaceholder: (n) => `${n} klip içinde filtrele... (↑/↓ geçiş)`,
       emptySearch: 'Arama veya filtreyle eşleşen .glb / .fbx dosyası bulunamadı.',
       emptyCategory: 'Bu kategoride .glb / .fbx dosyası bulunamadı.',
+    },
+
+    refProp: {
+      sectionTitle: 'Referans Prop (Sadece Kılavuz)',
+      sectionTitleAttr: 'Görsel kılavuz referans prop panelini aç/kapat (.glb dışa aktarımına asla dahil edilmez)',
+      badgeNone: 'Yok',
+      badgeHidden: 'Gizli',
+      guideOnlyBadge: 'Yalnızca görsel kılavuz • Bake / .glb çıktısına dahil edilmez',
+      loadBtn: 'Prop Yükle (.glb / .gltf)',
+      loadBtnTitle: 'Ayrı bir sahne grubuna (.glb / .gltf) referans prop seçin veya buraya sürükleyin',
+      noFileLoaded: 'Prop yüklenmedi',
+      showBtn: 'Göster',
+      hideBtn: 'Gizle',
+      visBtnTitle: 'Referans prop modelini sahnede göster / gizle',
+      removeBtn: 'Kaldır',
+      removeBtnTitle: 'Referans prop modelini sahneden kaldır ve belleği temizle',
+      transformHeader: 'Konum / Dönüş / Ölçek',
+      resetBtn: 'Sıfırla',
+      resetBtnTitle: 'Prop Pozisyon (0, 0, 0), Dönüş Y (0°) ve Ölçek (1.0) değerlerini sıfırla',
+      posX: 'Poz X',
+      posY: 'Poz Y',
+      posZ: 'Poz Z',
+      rotY: 'Rot Y',
+      rot90Btn: '+90°',
+      rot90Title: 'Referans prop modelini Y ekseninde hızlıca +90° döndür',
+      scale: 'Ölçek',
+      opacity: 'Opaklık',
+      opacityTitle: 'Bacak ve el gömülmelerini net görmek için prop yarı saydamlığını ayarla (0.2–1.0)',
+      saddleAlignBtn: 'Eyer Hizala (saddle_anchor)',
+      saddleAlignReadyBadge: '✓ Hazır',
+      saddleAlignTitle:
+        'Ana karakteri orijinden HİÇ oynatmadan, prop içindeki saddle_anchor düğümü tam karakterin pelvis/hips yüksekliğinin altına oturacak şekilde prop (X, Y, Z) konumunu hizalar',
+      saddleAlignNoAnchorTitle:
+        'Yüklenen prop içinde saddle_anchor adında bir düğüm bulunamadı',
+      animPlayBtn: (clip) => `Prop Animasyonu Oynat (${clip})`,
+      animPauseBtn: (clip) => `Prop Animasyonu Durdur (${clip})`,
+      animNoneBtn: 'Prop Animasyonu (Gömülü Klip Yok)',
+      animToggleTitle: 'Prop içindeki gömülü animasyonu oynat / durdur (varsayılan: 0. karede sabit)',
+      animClipSelectTitle: 'Prop içindeki gömülü animasyon klibini seç',
     },
 
     viewport: {
@@ -1377,6 +1510,16 @@ export const TRANSLATIONS: Readonly<Record<LanguageCode, TranslationSchema>> = {
       doubleSideRestoredToast: 'Materyallerin orijinal tek/çift yüzey ayarı geri yüklendi.',
       weightsUndone: 'Son ağırlık / mesh onarım işlemi geri alındı.',
       weightsRestoredOrig: 'Karakterin orijinal geometrisi, normalleri ve skin ağırlıkları geri yüklendi.',
+      propLoaded: (name, hasSaddle, clips) =>
+        `Referans prop yüklendi: ${name}${hasSaddle ? ' • saddle_anchor ✓' : ''}${clips > 0 ? ` • ${clips} anim` : ''} (dışa aktarılmaz)`,
+      propLoadFailed: (name) => `Referans prop yüklenemedi: ${name}`,
+      propOnlyGlbGltf: 'Referans prop için lütfen .glb veya .gltf dosyası seçin.',
+      propRemoved: 'Referans prop sahneden kaldırıldı.',
+      propSaddleAligned: (anchor, x, y, z) =>
+        `${anchor} karakter pelvisi altına hizalandı → Prop (${x.toFixed(2)}, ${y.toFixed(2)}, ${z.toFixed(2)})`,
+      propNoSaddleAnchor: 'Yüklenen prop içinde "saddle_anchor" düğümü bulunamadı.',
+      propLoadFirst: 'Önce bir referans prop (.glb / .gltf) yükleyin.',
+      propLoadCharFirst: 'saddle_anchor hizalaması için önce bir karakter modeli yükleyin.',
     },
   },
 };

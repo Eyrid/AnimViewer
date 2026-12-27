@@ -2094,7 +2094,7 @@ export function restoreHierarchyToCleanBindPose(
 }
 
 const EXPORT_INTERNAL_HELPER_RE =
-  /^(__DebugProtectionCapsules|__BoneGizmoProxy|__JointDots)/i;
+  /^(__DebugProtectionCapsules|__BoneGizmoProxy|__JointDots|__ReferencePropGroup)/i;
 
 function isRenderableOrDebugNode(obj: THREE.Object3D): boolean {
   if (EXPORT_INTERNAL_HELPER_RE.test(obj.name || '')) return true;

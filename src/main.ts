@@ -160,6 +160,33 @@ class AnimStudioApp {
   private viewModeBtnEl!: HTMLButtonElement;
   private sidebarCollapseBtnEl!: HTMLButtonElement;
 
+  // Reference Prop (Guide Only — Never Exported) UI state & DOM Elements
+  private refPropOpen = false;
+  private refPropSectionEl!: HTMLElement;
+  private refPropToggleBtnEl!: HTMLButtonElement;
+  private refPropBadgeEl!: HTMLElement;
+  private refPropLoadBtnEl!: HTMLButtonElement;
+  private refPropFilenameEl!: HTMLElement;
+  private refPropVisBtnEl!: HTMLButtonElement;
+  private refPropRemoveBtnEl!: HTMLButtonElement;
+  private refPropResetBtnEl!: HTMLButtonElement;
+  private refPropPosXRangeEl!: HTMLInputElement;
+  private refPropPosXNumEl!: HTMLInputElement;
+  private refPropPosYRangeEl!: HTMLInputElement;
+  private refPropPosYNumEl!: HTMLInputElement;
+  private refPropPosZRangeEl!: HTMLInputElement;
+  private refPropPosZNumEl!: HTMLInputElement;
+  private refPropRotYRangeEl!: HTMLInputElement;
+  private refPropRotYNumEl!: HTMLInputElement;
+  private refPropRot90BtnEl!: HTMLButtonElement;
+  private refPropScaleRangeEl!: HTMLInputElement;
+  private refPropScaleNumEl!: HTMLInputElement;
+  private refPropOpacityRangeEl!: HTMLInputElement;
+  private refPropOpacityNumEl!: HTMLInputElement;
+  private refPropSaddleBtnEl!: HTMLButtonElement;
+  private refPropAnimBtnEl!: HTMLButtonElement;
+  private refPropClipSelectEl!: HTMLSelectElement;
+
   private hudTitleEl!: HTMLElement;
   private hudSubtitleEl!: HTMLElement;
   private gizmoStatusPillEl!: HTMLElement;
@@ -186,6 +213,7 @@ class AnimStudioApp {
   private charFileInputEl!: HTMLInputElement;
   private animFilesInputEl!: HTMLInputElement;
   private animFolderInputEl!: HTMLInputElement;
+  private propFileInputEl!: HTMLInputElement;
 
   constructor(rootEl: HTMLElement) {
     this.rootEl = rootEl;
@@ -198,6 +226,7 @@ class AnimStudioApp {
     this.studio.applyStudioTheme(this.activeTheme);
     this.initBoneFixerPanel(rootEl.querySelector('#rightpanel') as HTMLElement);
     this.bindEvents();
+    this.syncReferencePropUi();
     this.unsubscribeI18n = i18n.subscribe(() => this.applyLanguageInPlace());
     void this.bootstrap();
   }
@@ -284,6 +313,139 @@ class AnimStudioApp {
 
           <div id="filter-pills" class="filter-pills"></div>
         </div>
+
+        <!-- COLLAPSIBLE REFERENCE PROP (VISUAL GUIDE ONLY — NEVER EXPORTED) -->
+        <section id="ref-prop-section" class="ref-prop-section">
+          <button
+            id="ref-prop-toggle-btn"
+            type="button"
+            class="ref-prop-header"
+            aria-expanded="false"
+            title="${escapeText(t.refProp.sectionTitleAttr)}"
+          >
+            <div class="ref-prop-heading">
+              <span class="ref-prop-caret">${ICONS.caretRight}</span>
+              <span class="ref-prop-icon">${ICONS.cube}</span>
+              <span id="ref-prop-section-title" class="ref-prop-title">${escapeText(t.refProp.sectionTitle)}</span>
+            </div>
+            <span id="ref-prop-badge" class="ref-prop-badge">${escapeText(t.refProp.badgeNone)}</span>
+          </button>
+
+          <div id="ref-prop-body" class="ref-prop-body">
+            <div id="ref-prop-guide-note" class="ref-prop-guide-note">${escapeText(t.refProp.guideOnlyBadge)}</div>
+
+            <div class="ref-prop-load-row">
+              <button id="ref-prop-load-btn" type="button" class="ref-prop-load-btn" title="${escapeText(t.refProp.loadBtnTitle)}">
+                ${iconText(ICONS.plus, t.refProp.loadBtn)}
+              </button>
+            </div>
+
+            <div class="ref-prop-file-status-row">
+              <span id="ref-prop-filename" class="ref-prop-filename">${escapeText(t.refProp.noFileLoaded)}</span>
+              <div class="ref-prop-file-btns">
+                <button id="ref-prop-vis-btn" type="button" class="small-btn" disabled title="${escapeText(t.refProp.visBtnTitle)}">
+                  ${iconText(ICONS.eye, t.refProp.hideBtn)}
+                </button>
+                <button id="ref-prop-remove-btn" type="button" class="small-btn danger-hover" disabled title="${escapeText(t.refProp.removeBtnTitle)}">
+                  ${iconText(ICONS.trash, t.refProp.removeBtn)}
+                </button>
+              </div>
+            </div>
+
+            <div class="ref-prop-card">
+              <div class="ref-prop-card-header">
+                <span id="ref-prop-trs-title" class="ref-prop-card-title">${escapeText(t.refProp.transformHeader)}</span>
+                <button id="ref-prop-reset-btn" type="button" class="small-btn ref-prop-reset-btn" title="${escapeText(t.refProp.resetBtnTitle)}">
+                  ${iconText(ICONS.reset, t.refProp.resetBtn)}
+                </button>
+              </div>
+
+              <div class="axis-control-row">
+                <div class="axis-label-line">
+                  <span id="ref-prop-posx-label" class="axis-name">${escapeText(t.refProp.posX)}</span>
+                  <div class="axis-num-wrap">
+                    <input id="ref-prop-posx-num" class="axis-num-input" type="number" min="-20" max="20" step="0.01" value="0.00" />
+                    <span class="axis-unit">m</span>
+                  </div>
+                </div>
+                <input id="ref-prop-posx-range" class="axis-range" type="range" min="-3" max="3" step="0.01" value="0" />
+              </div>
+
+              <div class="axis-control-row">
+                <div class="axis-label-line">
+                  <span id="ref-prop-posy-label" class="axis-name">${escapeText(t.refProp.posY)}</span>
+                  <div class="axis-num-wrap">
+                    <input id="ref-prop-posy-num" class="axis-num-input" type="number" min="-20" max="20" step="0.01" value="0.00" />
+                    <span class="axis-unit">m</span>
+                  </div>
+                </div>
+                <input id="ref-prop-posy-range" class="axis-range" type="range" min="-2" max="2" step="0.01" value="0" />
+              </div>
+
+              <div class="axis-control-row">
+                <div class="axis-label-line">
+                  <span id="ref-prop-posz-label" class="axis-name">${escapeText(t.refProp.posZ)}</span>
+                  <div class="axis-num-wrap">
+                    <input id="ref-prop-posz-num" class="axis-num-input" type="number" min="-20" max="20" step="0.01" value="0.00" />
+                    <span class="axis-unit">m</span>
+                  </div>
+                </div>
+                <input id="ref-prop-posz-range" class="axis-range" type="range" min="-3" max="3" step="0.01" value="0" />
+              </div>
+
+              <div class="axis-control-row">
+                <div class="axis-label-line">
+                  <span id="ref-prop-roty-label" class="axis-name">${escapeText(t.refProp.rotY)}</span>
+                  <div class="axis-num-wrap">
+                    <button id="ref-prop-rot90-btn" type="button" class="ref-prop-rot90-btn" title="${escapeText(t.refProp.rot90Title)}">
+                      ${ICONS.rotate90}<span id="ref-prop-rot90-label">${escapeText(t.refProp.rot90Btn)}</span>
+                    </button>
+                    <input id="ref-prop-roty-num" class="axis-num-input" type="number" min="-180" max="180" step="1" value="0" />
+                    <span class="axis-unit">°</span>
+                  </div>
+                </div>
+                <input id="ref-prop-roty-range" class="axis-range" type="range" min="-180" max="180" step="1" value="0" />
+              </div>
+
+              <div class="axis-control-row">
+                <div class="axis-label-line">
+                  <span id="ref-prop-scale-label" class="axis-name">${escapeText(t.refProp.scale)}</span>
+                  <div class="axis-num-wrap">
+                    <input id="ref-prop-scale-num" class="axis-num-input" type="number" min="0.1" max="3.0" step="0.01" value="1.00" />
+                    <span class="axis-unit">×</span>
+                  </div>
+                </div>
+                <input id="ref-prop-scale-range" class="axis-range" type="range" min="0.1" max="3.0" step="0.01" value="1" />
+              </div>
+            </div>
+
+            <div class="ref-prop-card">
+              <div id="ref-prop-opacity-row" class="axis-control-row" title="${escapeText(t.refProp.opacityTitle)}">
+                <div class="axis-label-line">
+                  <span id="ref-prop-opacity-label" class="axis-name">${escapeText(t.refProp.opacity)}</span>
+                  <div class="axis-num-wrap">
+                    <input id="ref-prop-opacity-num" class="axis-num-input" type="number" min="0.2" max="1.0" step="0.05" value="1.00" />
+                    <span class="axis-unit">α</span>
+                  </div>
+                </div>
+                <input id="ref-prop-opacity-range" class="axis-range" type="range" min="0.2" max="1.0" step="0.01" value="1" />
+              </div>
+            </div>
+
+            <div class="ref-prop-actions-col">
+              <button id="ref-prop-saddle-btn" type="button" class="ref-prop-saddle-btn" disabled title="${escapeText(t.refProp.saddleAlignTitle)}">
+                ${iconText(ICONS.anchor, t.refProp.saddleAlignBtn)}
+              </button>
+
+              <div class="ref-prop-anim-row">
+                <button id="ref-prop-anim-btn" type="button" class="ref-prop-anim-btn" disabled title="${escapeText(t.refProp.animToggleTitle)}">
+                  ${iconText(ICONS.play, t.refProp.animNoneBtn)}
+                </button>
+                <select id="ref-prop-clip-select" class="ref-prop-clip-select" style="display:none;" title="${escapeText(t.refProp.animClipSelectTitle)}"></select>
+              </div>
+            </div>
+          </div>
+        </section>
 
         <div id="browser-list" class="browser-list"></div>
       </aside>
@@ -416,6 +578,7 @@ class AnimStudioApp {
       <input id="char-file-input" type="file" accept=".glb,.fbx" hidden />
       <input id="anim-files-input" type="file" accept=".glb,.fbx" multiple hidden />
       <input id="anim-folder-input" type="file" webkitdirectory directory multiple hidden />
+      <input id="prop-file-input" type="file" accept=".glb,.gltf" multiple hidden />
     `;
   }
 
@@ -555,6 +718,7 @@ class AnimStudioApp {
     }
 
     // Refresh dynamic lists & HUD readouts without touching loaded assets or mixer playback
+    this.syncReferencePropUi();
     this.renderCharacterSelect();
     this.renderFilterPills();
     this.renderBrowser();
@@ -598,6 +762,31 @@ class AnimStudioApp {
     this.viewModeBtnEl = root.querySelector('#view-mode-btn') as HTMLButtonElement;
     this.sidebarCollapseBtnEl = root.querySelector('#sidebar-collapse-btn') as HTMLButtonElement;
 
+    this.refPropSectionEl = root.querySelector('#ref-prop-section') as HTMLElement;
+    this.refPropToggleBtnEl = root.querySelector('#ref-prop-toggle-btn') as HTMLButtonElement;
+    this.refPropBadgeEl = root.querySelector('#ref-prop-badge') as HTMLElement;
+    this.refPropLoadBtnEl = root.querySelector('#ref-prop-load-btn') as HTMLButtonElement;
+    this.refPropFilenameEl = root.querySelector('#ref-prop-filename') as HTMLElement;
+    this.refPropVisBtnEl = root.querySelector('#ref-prop-vis-btn') as HTMLButtonElement;
+    this.refPropRemoveBtnEl = root.querySelector('#ref-prop-remove-btn') as HTMLButtonElement;
+    this.refPropResetBtnEl = root.querySelector('#ref-prop-reset-btn') as HTMLButtonElement;
+    this.refPropPosXRangeEl = root.querySelector('#ref-prop-posx-range') as HTMLInputElement;
+    this.refPropPosXNumEl = root.querySelector('#ref-prop-posx-num') as HTMLInputElement;
+    this.refPropPosYRangeEl = root.querySelector('#ref-prop-posy-range') as HTMLInputElement;
+    this.refPropPosYNumEl = root.querySelector('#ref-prop-posy-num') as HTMLInputElement;
+    this.refPropPosZRangeEl = root.querySelector('#ref-prop-posz-range') as HTMLInputElement;
+    this.refPropPosZNumEl = root.querySelector('#ref-prop-posz-num') as HTMLInputElement;
+    this.refPropRotYRangeEl = root.querySelector('#ref-prop-roty-range') as HTMLInputElement;
+    this.refPropRotYNumEl = root.querySelector('#ref-prop-roty-num') as HTMLInputElement;
+    this.refPropRot90BtnEl = root.querySelector('#ref-prop-rot90-btn') as HTMLButtonElement;
+    this.refPropScaleRangeEl = root.querySelector('#ref-prop-scale-range') as HTMLInputElement;
+    this.refPropScaleNumEl = root.querySelector('#ref-prop-scale-num') as HTMLInputElement;
+    this.refPropOpacityRangeEl = root.querySelector('#ref-prop-opacity-range') as HTMLInputElement;
+    this.refPropOpacityNumEl = root.querySelector('#ref-prop-opacity-num') as HTMLInputElement;
+    this.refPropSaddleBtnEl = root.querySelector('#ref-prop-saddle-btn') as HTMLButtonElement;
+    this.refPropAnimBtnEl = root.querySelector('#ref-prop-anim-btn') as HTMLButtonElement;
+    this.refPropClipSelectEl = root.querySelector('#ref-prop-clip-select') as HTMLSelectElement;
+
     this.hudTitleEl = root.querySelector('#hud-title') as HTMLElement;
     this.hudSubtitleEl = root.querySelector('#hud-subtitle') as HTMLElement;
     this.gizmoStatusPillEl = root.querySelector('#gizmo-status-pill') as HTMLElement;
@@ -623,6 +812,7 @@ class AnimStudioApp {
     this.charFileInputEl = root.querySelector('#char-file-input') as HTMLInputElement;
     this.animFilesInputEl = root.querySelector('#anim-files-input') as HTMLInputElement;
     this.animFolderInputEl = root.querySelector('#anim-folder-input') as HTMLInputElement;
+    this.propFileInputEl = root.querySelector('#prop-file-input') as HTMLInputElement;
 
     this.renderSpeedPills(1.0);
   }
@@ -1197,6 +1387,9 @@ class AnimStudioApp {
       void this.copyCurrentClipInfo();
     });
 
+    // Reference Prop (Guide Only — Never Exported) collapsible section & controls
+    this.bindReferencePropEvents();
+
     // Global window Drag & Drop
     const sig = { signal: this.eventsAbort.signal };
     let dragDepth = 0;
@@ -1205,7 +1398,10 @@ class AnimStudioApp {
       (e) => {
         if (!e.dataTransfer?.types.includes('Files')) return;
         dragDepth += 1;
-        if (!this.charDropzoneEl.contains(e.target as Node)) {
+        if (
+          !this.charDropzoneEl.contains(e.target as Node) &&
+          !this.refPropSectionEl.contains(e.target as Node)
+        ) {
           this.globalDropOverlayEl.classList.add('visible');
         }
       },
@@ -1234,7 +1430,12 @@ class AnimStudioApp {
       (e) => {
         dragDepth = 0;
         this.globalDropOverlayEl.classList.remove('visible');
-        if (this.charDropzoneEl.contains(e.target as Node)) return;
+        if (
+          this.charDropzoneEl.contains(e.target as Node) ||
+          this.refPropSectionEl.contains(e.target as Node)
+        ) {
+          return;
+        }
         e.preventDefault();
         const files = Array.from(e.dataTransfer?.files ?? []);
         if (files.length > 0) {
@@ -2543,6 +2744,358 @@ class AnimStudioApp {
       this.showToast(i18n.t().toasts.copiedOffsetsJson(count));
     } catch {
       this.showToast(jsonText);
+    }
+  }
+
+  // ================= REFERENCE PROP (GUIDE ONLY — NEVER EXPORTED) =================
+
+  private bindReferencePropEvents(): void {
+    this.refPropToggleBtnEl.addEventListener('click', () => {
+      this.refPropOpen = !this.refPropOpen;
+      this.syncReferencePropUi();
+    });
+
+    this.refPropLoadBtnEl.addEventListener('click', () => {
+      this.propFileInputEl.click();
+    });
+
+    this.propFileInputEl.addEventListener('change', () => {
+      const files = Array.from(this.propFileInputEl.files ?? []);
+      if (files.length > 0) {
+        void this.ingestReferencePropFiles(files);
+      }
+      this.propFileInputEl.value = '';
+    });
+
+    this.refPropSectionEl.addEventListener('dragover', (e) => {
+      if (!e.dataTransfer?.types.includes('Files')) return;
+      e.preventDefault();
+      e.stopPropagation();
+      this.refPropSectionEl.classList.add('drag-over');
+      this.globalDropOverlayEl.classList.remove('visible');
+    });
+
+    this.refPropSectionEl.addEventListener('dragleave', (e) => {
+      if (!this.refPropSectionEl.contains(e.relatedTarget as Node | null)) {
+        this.refPropSectionEl.classList.remove('drag-over');
+      }
+    });
+
+    this.refPropSectionEl.addEventListener('drop', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.refPropSectionEl.classList.remove('drag-over');
+      this.globalDropOverlayEl.classList.remove('visible');
+      const files = Array.from(e.dataTransfer?.files ?? []);
+      if (files.length > 0) {
+        void this.ingestReferencePropFiles(files);
+      }
+    });
+
+    this.refPropVisBtnEl.addEventListener('click', () => {
+      this.studio.toggleReferencePropVisible();
+      this.syncReferencePropUi();
+    });
+
+    this.refPropRemoveBtnEl.addEventListener('click', () => {
+      this.studio.removeReferenceProp();
+      this.syncReferencePropUi();
+      this.showToast(i18n.t().toasts.propRemoved);
+    });
+
+    this.refPropResetBtnEl.addEventListener('click', () => {
+      this.studio.resetReferencePropTransform();
+      this.syncReferencePropUi();
+    });
+
+    const wirePair = (
+      rangeEl: HTMLInputElement,
+      numEl: HTMLInputElement,
+      applyValue: (v: number) => void,
+    ): void => {
+      rangeEl.addEventListener('input', () => {
+        const val = parseFloat(rangeEl.value);
+        if (Number.isFinite(val)) {
+          applyValue(val);
+          this.syncReferencePropUi();
+        }
+      });
+      const commitNum = (): void => {
+        const val = parseFloat(numEl.value);
+        if (Number.isFinite(val)) {
+          applyValue(val);
+          this.syncReferencePropUi();
+        }
+      };
+      numEl.addEventListener('input', commitNum);
+      numEl.addEventListener('change', () => {
+        commitNum();
+        this.syncReferencePropUi(true);
+      });
+    };
+
+    wirePair(this.refPropPosXRangeEl, this.refPropPosXNumEl, (x) => {
+      this.studio.setReferencePropTransform({ x });
+    });
+    wirePair(this.refPropPosYRangeEl, this.refPropPosYNumEl, (y) => {
+      this.studio.setReferencePropTransform({ y });
+    });
+    wirePair(this.refPropPosZRangeEl, this.refPropPosZNumEl, (z) => {
+      this.studio.setReferencePropTransform({ z });
+    });
+    wirePair(this.refPropRotYRangeEl, this.refPropRotYNumEl, (rotYDeg) => {
+      this.studio.setReferencePropTransform({ rotYDeg });
+    });
+    wirePair(this.refPropScaleRangeEl, this.refPropScaleNumEl, (scale) => {
+      this.studio.setReferencePropTransform({ scale });
+    });
+    wirePair(this.refPropOpacityRangeEl, this.refPropOpacityNumEl, (opacity) => {
+      this.studio.setReferencePropOpacity(opacity);
+    });
+
+    this.refPropRot90BtnEl.addEventListener('click', () => {
+      this.studio.rotateReferencePropY90();
+      this.syncReferencePropUi(true);
+    });
+
+    this.refPropSaddleBtnEl.addEventListener('click', () => {
+      const toasts = i18n.t().toasts;
+      const res = this.studio.alignReferencePropSaddleToPelvis();
+      if (res.ok && res.transform) {
+        this.syncReferencePropUi(true);
+        this.showToast(
+          toasts.propSaddleAligned(
+            res.anchorName ?? 'saddle_anchor',
+            res.transform.x,
+            res.transform.y,
+            res.transform.z,
+          ),
+        );
+      } else if (res.reason === 'no_anchor') {
+        this.showToast(toasts.propNoSaddleAnchor);
+      } else if (res.reason === 'no_character') {
+        this.showToast(toasts.propLoadCharFirst);
+      } else {
+        this.showToast(toasts.propLoadFirst);
+      }
+    });
+
+    this.refPropAnimBtnEl.addEventListener('click', () => {
+      this.studio.toggleReferencePropAnimPlaying();
+      this.syncReferencePropUi();
+    });
+
+    this.refPropClipSelectEl.addEventListener('change', () => {
+      const idx = Number(this.refPropClipSelectEl.value);
+      if (Number.isFinite(idx)) {
+        this.studio.setReferencePropClipIndex(idx);
+        this.syncReferencePropUi();
+      }
+    });
+  }
+
+  private async ingestReferencePropFiles(files: File[]): Promise<void> {
+    const toasts = i18n.t().toasts;
+    const primary = files.find((f) => /\.(glb|gltf)$/i.test(f.name));
+    if (!primary) {
+      this.showToast(toasts.propOnlyGlbGltf);
+      return;
+    }
+
+    this.refPropOpen = true;
+    this.syncReferencePropUi();
+    this.setLoading(true, `${primary.name}...`);
+    try {
+      const info = await this.studio.loadReferenceProp(files);
+      this.syncReferencePropUi(true);
+      this.showToast(
+        toasts.propLoaded(
+          info.fileName,
+          info.hasSaddleAnchor,
+          info.clipNames.length,
+        ),
+      );
+    } catch (err) {
+      console.error('Reference prop load error:', err);
+      this.showToast(toasts.propLoadFailed(primary.name));
+    } finally {
+      this.setLoading(false);
+    }
+  }
+
+  private syncReferencePropUi(forceNumberSync = false): void {
+    const rp = i18n.t().refProp;
+    const info = this.studio.getReferencePropInfo();
+
+    this.refPropSectionEl.classList.toggle('open', this.refPropOpen);
+    this.refPropToggleBtnEl.setAttribute(
+      'aria-expanded',
+      this.refPropOpen ? 'true' : 'false',
+    );
+    this.refPropToggleBtnEl.title = rp.sectionTitleAttr;
+
+    const setTxt = (sel: string, txt: string): void => {
+      const el = this.refPropSectionEl.querySelector<HTMLElement>(sel);
+      if (el) el.textContent = txt;
+    };
+
+    setTxt('#ref-prop-section-title', rp.sectionTitle);
+    setTxt('#ref-prop-guide-note', rp.guideOnlyBadge);
+    setTxt('#ref-prop-trs-title', rp.transformHeader);
+    setTxt('#ref-prop-posx-label', rp.posX);
+    setTxt('#ref-prop-posy-label', rp.posY);
+    setTxt('#ref-prop-posz-label', rp.posZ);
+    setTxt('#ref-prop-roty-label', rp.rotY);
+    setTxt('#ref-prop-rot90-label', rp.rot90Btn);
+    setTxt('#ref-prop-scale-label', rp.scale);
+    setTxt('#ref-prop-opacity-label', rp.opacity);
+
+    this.refPropBadgeEl.className = 'ref-prop-badge';
+    if (!info.loaded) {
+      this.refPropBadgeEl.textContent = rp.badgeNone;
+    } else if (!info.visible) {
+      this.refPropBadgeEl.classList.add('hidden-prop');
+      this.refPropBadgeEl.textContent = rp.badgeHidden;
+    } else {
+      this.refPropBadgeEl.classList.add('loaded');
+      this.refPropBadgeEl.textContent = info.fileName;
+    }
+
+    const setHtmlIfChanged = (el: HTMLElement, html: string): void => {
+      if (el.dataset.renderedHtml !== html) {
+        el.dataset.renderedHtml = html;
+        el.innerHTML = html;
+      }
+    };
+
+    setHtmlIfChanged(this.refPropLoadBtnEl, iconText(ICONS.plus, rp.loadBtn));
+    this.refPropLoadBtnEl.title = rp.loadBtnTitle;
+
+    this.refPropFilenameEl.textContent = info.loaded
+      ? info.fileName
+      : rp.noFileLoaded;
+    this.refPropFilenameEl.title = info.loaded ? info.fileName : rp.noFileLoaded;
+    this.refPropFilenameEl.classList.toggle('loaded', info.loaded);
+
+    this.refPropVisBtnEl.disabled = !info.loaded;
+    this.refPropVisBtnEl.title = rp.visBtnTitle;
+    this.refPropVisBtnEl.classList.toggle('active', info.loaded && !info.visible);
+    setHtmlIfChanged(
+      this.refPropVisBtnEl,
+      info.loaded && !info.visible
+        ? iconText(ICONS.eyeOff, rp.showBtn)
+        : iconText(ICONS.eye, rp.hideBtn),
+    );
+
+    this.refPropRemoveBtnEl.disabled = !info.loaded;
+    this.refPropRemoveBtnEl.title = rp.removeBtnTitle;
+    setHtmlIfChanged(this.refPropRemoveBtnEl, iconText(ICONS.trash, rp.removeBtn));
+
+    this.refPropResetBtnEl.title = rp.resetBtnTitle;
+    setHtmlIfChanged(this.refPropResetBtnEl, iconText(ICONS.reset, rp.resetBtn));
+    this.refPropRot90BtnEl.title = rp.rot90Title;
+
+    const opacityRowEl = this.refPropSectionEl.querySelector<HTMLElement>(
+      '#ref-prop-opacity-row',
+    );
+    if (opacityRowEl) opacityRowEl.title = rp.opacityTitle;
+
+    const syncSliderAndNumber = (
+      rangeEl: HTMLInputElement,
+      numEl: HTMLInputElement,
+      val: number,
+      rangeMin: number,
+      rangeMax: number,
+      decimals: number,
+    ): void => {
+      rangeEl.value = String(Math.max(rangeMin, Math.min(rangeMax, val)));
+      if (forceNumberSync || document.activeElement !== numEl) {
+        numEl.value = decimals === 0 ? String(Math.round(val)) : val.toFixed(decimals);
+      }
+    };
+
+    const trs = info.transform;
+    syncSliderAndNumber(this.refPropPosXRangeEl, this.refPropPosXNumEl, trs.x, -3, 3, 2);
+    syncSliderAndNumber(this.refPropPosYRangeEl, this.refPropPosYNumEl, trs.y, -2, 2, 2);
+    syncSliderAndNumber(this.refPropPosZRangeEl, this.refPropPosZNumEl, trs.z, -3, 3, 2);
+    syncSliderAndNumber(
+      this.refPropRotYRangeEl,
+      this.refPropRotYNumEl,
+      trs.rotYDeg,
+      -180,
+      180,
+      0,
+    );
+    syncSliderAndNumber(
+      this.refPropScaleRangeEl,
+      this.refPropScaleNumEl,
+      trs.scale,
+      0.1,
+      3.0,
+      2,
+    );
+    syncSliderAndNumber(
+      this.refPropOpacityRangeEl,
+      this.refPropOpacityNumEl,
+      info.opacity,
+      0.2,
+      1.0,
+      2,
+    );
+
+    // Saddle Alignment button state
+    this.refPropSaddleBtnEl.disabled = !info.loaded;
+    this.refPropSaddleBtnEl.classList.toggle(
+      'ready',
+      info.loaded && info.hasSaddleAnchor,
+    );
+    this.refPropSaddleBtnEl.title =
+      info.loaded && !info.hasSaddleAnchor
+        ? rp.saddleAlignNoAnchorTitle
+        : rp.saddleAlignTitle;
+    setHtmlIfChanged(
+      this.refPropSaddleBtnEl,
+      info.loaded && info.hasSaddleAnchor
+        ? `${iconText(ICONS.anchor, rp.saddleAlignBtn)}<span class="ref-prop-saddle-tag">${escapeText(rp.saddleAlignReadyBadge)}</span>`
+        : iconText(ICONS.anchor, rp.saddleAlignBtn),
+    );
+
+    // Embedded Prop Animation toggle & optional multi-clip selector
+    const hasClips = info.loaded && info.clipNames.length > 0;
+    const activeClipName = hasClips
+      ? (info.clipNames[info.activeClipIndex] ?? 'Idle')
+      : '';
+    this.refPropAnimBtnEl.disabled = !hasClips;
+    this.refPropAnimBtnEl.title = rp.animToggleTitle;
+    this.refPropAnimBtnEl.classList.toggle('playing', hasClips && info.isAnimPlaying);
+    setHtmlIfChanged(
+      this.refPropAnimBtnEl,
+      !hasClips
+        ? iconText(ICONS.play, rp.animNoneBtn)
+        : info.isAnimPlaying
+          ? iconText(ICONS.pause, rp.animPauseBtn(activeClipName))
+          : iconText(ICONS.play, rp.animPlayBtn(activeClipName)),
+    );
+
+    this.refPropClipSelectEl.title = rp.animClipSelectTitle;
+    if (info.loaded && info.clipNames.length > 1) {
+      this.refPropClipSelectEl.style.display = '';
+      const existingSig = Array.from(this.refPropClipSelectEl.options)
+        .map((o) => o.text)
+        .join('|');
+      const nextSig = info.clipNames.join('|');
+      if (existingSig !== nextSig) {
+        this.refPropClipSelectEl.innerHTML = '';
+        info.clipNames.forEach((name, idx) => {
+          const opt = document.createElement('option');
+          opt.value = String(idx);
+          opt.textContent = name;
+          this.refPropClipSelectEl.appendChild(opt);
+        });
+      }
+      this.refPropClipSelectEl.value = String(info.activeClipIndex);
+    } else {
+      this.refPropClipSelectEl.style.display = 'none';
     }
   }
 
