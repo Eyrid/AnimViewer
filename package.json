@@ -1,0 +1,24 @@
+{
+  "name": "anim-viewer-studio",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Yerel 3D Karakter & Animasyon Test Stüdyosu (Three.js + Vite + TypeScript)",
+  "scripts": {
+    "dev": "vite --port 5179",
+    "build": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json && vite build",
+    "preview": "vite preview --port 5179",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json",
+    "qa": "node scripts/qa.mjs"
+  },
+  "dependencies": {
+    "three": "^0.172.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/three": "^0.172.0",
+    "playwright": "^1.66.1",
+    "typescript": "^5.7.3",
+    "vite": "^6.0.7"
+  }
+}

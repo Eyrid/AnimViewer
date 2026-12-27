@@ -1,0 +1,28 @@
+# Dependencies & Build Output
+node_modules/
+dist/
+dist-ssr/
+qa_report/
+
+# Local Environment & Personal Scan Directories (Never commit personal paths)
+.env
+.env.local
+.env.*.local
+animviewer.local.json
+
+# Logs & Editor / OS Files
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+.idea/
+
+# Personal 3D Assets & Local QA Script
+scripts/qa.mjs
+*.glb
+*.gltf
+*.fbx
